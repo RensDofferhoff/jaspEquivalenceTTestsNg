@@ -1,0 +1,17 @@
+{
+  "protocol_version": 2,
+  "runner": "r-ng",
+  "runtime": "r-ng",
+  "name": "jaspEquivalenceTTestsNg",
+  "package": "jaspEquivalenceTTestsNg",
+  "version": "0.1.0",
+  "minJaspVersion": "0.96.0",
+  "analyses": [
+    "EquivalenceIndependentSamplesTTest",
+    "EquivalencePairedSamplesTTest",
+    "EquivalenceOneSampleTTest",
+    "EquivalenceBayesianIndependentSamplesTTest",
+    "EquivalenceBayesianPairedSamplesTTest",
+    "EquivalenceBayesianOneSampleTTest"
+  ]
+}

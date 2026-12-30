@@ -1,0 +1,8 @@
+export(MODULE)
+export(EquivalenceIndependentSamplesTTest)
+export(EquivalencePairedSamplesTTest)
+export(EquivalenceOneSampleTTest)
+export(EquivalenceBayesianIndependentSamplesTTest)
+export(EquivalenceBayesianPairedSamplesTTest)
+export(EquivalenceBayesianOneSampleTTest)
+importFrom(jaspNg, "%jasp%")
