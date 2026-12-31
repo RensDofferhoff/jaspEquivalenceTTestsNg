@@ -5,62 +5,53 @@
 # ---- Shared Bayesian Table & Plot Helpers -----------------------------------
 
 .eq_bayes_main_cols <- function(bf_type, alternative, paired = FALSE) {
-  bf_lbl <- jaspBayesNg::jb_bf_header(bf_type, alternative)
-  if (isTRUE(paired)) {
+  c(
+    .eq_key_columns(paired = paired, combine_above = !isTRUE(paired)),
     list(
-      jaspNg::jasp_column("variable1", " ",                type = "string"),
-      jaspNg::jasp_column("separator", " ",                type = "string"),
-      jaspNg::jasp_column("variable2", " ",                type = "string"),
       jaspNg::jasp_column("type",      "Type",             type = "string"),
       jaspNg::jasp_column("statistic", "Model Comparison", type = "string"),
-      jaspNg::jasp_column("bf",        bf_lbl,             type = "number"),
+      jaspNg::jasp_column("bf",        jaspBayesNg::jb_bf_header(bf_type, alternative), type = "number"),
       jaspNg::jasp_column("error",     "error %",          type = "number")
     )
-  } else {
-    list(
-      jaspNg::jasp_column("variable",  " ",                type = "string", combine_above = TRUE),
-      jaspNg::jasp_column("type",      "Type",             type = "string"),
-      jaspNg::jasp_column("statistic", "Model Comparison", type = "string"),
-      jaspNg::jasp_column("bf",        bf_lbl,             type = "number"),
-      jaspNg::jasp_column("error",     "error %",          type = "number")
-    )
-  }
+  )
 }
 
-.eq_bayes_main_rows <- function(res, bf_type, disp_var = NULL, d1 = NULL, d2 = NULL) {
+.eq_bayes_mass_cols <- function(paired = FALSE) {
+  c(
+    .eq_key_columns(paired = paired, combine_above = !isTRUE(paired)),
+    list(
+      jaspNg::jasp_column("section",       "Section",        type = "string"),
+      jaspNg::jasp_column("priorMass",     "Prior Mass",     type = "number"),
+      jaspNg::jasp_column("posteriorMass", "Posterior Mass", type = "number")
+    )
+  )
+}
+
+.eq_bayes_main_rows <- function(res, bf_type, key_first, key_cont) {
   in_first <- bf_type %in% c("BF10", "LogBF10")
-  t1 <- if (in_first) "Overlapping (inside vs. all)"     else "Overlapping (all vs. inside)"
-  t2 <- if (in_first) "Overlapping (outside vs. all)"    else "Overlapping (all vs. outside)"
+  t1 <- if (in_first) "Overlapping (inside vs. all)"       else "Overlapping (all vs. inside)"
+  t2 <- if (in_first) "Overlapping (outside vs. all)"      else "Overlapping (all vs. outside)"
   t3 <- if (in_first) "Non-overlapping (inside vs. outside)" else "Non-overlapping (outside vs. inside)"
 
-  bf1 <- jaspBayesNg::jb_recode_bf(res$bf_in_all,  bf_type, log_bf10 = res$log_bf_in_all)
-  bf2 <- jaspBayesNg::jb_recode_bf(res$bf_out_all, bf_type, log_bf10 = res$log_bf_out_all)
-  bf3 <- jaspBayesNg::jb_recode_bf(res$bf_in_out,  bf_type, log_bf10 = res$log_bf_in_out)
+  bfs <- jaspBayesNg::jb_recode_bf(
+    c(res$bf_in_all, res$bf_out_all, res$bf_in_out),
+    bf_type,
+    log_bf10 = c(res$log_bf_in_all, res$log_bf_out_all, res$log_bf_in_out)
+  )
 
-  if (!is.null(d1) && !is.null(d2)) {
-    list(
-      list(variable1 = d1, separator = "-", variable2 = d2, type = t1, statistic = "\u03b4 \u2208 I vs. H\u2081",        bf = bf1, error = res$error_in_all),
-      list(variable1 = "", separator = "",  variable2 = "", type = t2, statistic = "\u03b4 \u2209 I vs. H\u2081",        bf = bf2, error = res$error_out_all),
-      list(variable1 = "", separator = "",  variable2 = "", type = t3, statistic = "\u03b4 \u2208 I vs. \u03b4 \u2209 I", bf = bf3, error = res$error_in_out)
-    )
-  } else {
-    list(
-      list(variable = disp_var, type = t1, statistic = "\u03b4 \u2208 I vs. H\u2081",        bf = bf1, error = res$error_in_all),
-      list(variable = disp_var, type = t2, statistic = "\u03b4 \u2209 I vs. H\u2081",        bf = bf2, error = res$error_out_all),
-      list(variable = disp_var, type = t3, statistic = "\u03b4 \u2208 I vs. \u03b4 \u2209 I", bf = bf3, error = res$error_in_out)
-    )
-  }
+  list(
+    c(key_first, list(type = t1, statistic = "\u03b4 \u2208 I vs. H\u2081",        bf = jaspNg::jasp_cell_num(bfs[1L]), error = jaspNg::jasp_cell_num(res$error_in_all))),
+    c(key_cont,  list(type = t2, statistic = "\u03b4 \u2209 I vs. H\u2081",        bf = jaspNg::jasp_cell_num(bfs[2L]), error = jaspNg::jasp_cell_num(res$error_out_all))),
+    c(key_cont,  list(type = t3, statistic = "\u03b4 \u2208 I vs. \u03b4 \u2209 I", bf = jaspNg::jasp_cell_num(bfs[3L]), error = jaspNg::jasp_cell_num(res$error_in_out)))
+  )
 }
 
 .eq_bayes_table_scale_footnotes <- function(boundstype, low_orig, high_orig) {
-  fns <- list()
-  if (identical(boundstype, "cohensD")) {
-    fns[[length(fns) + 1L]] <- jaspNg::jasp_footnote(
-      "fn_interval",
-      sprintf("I ranges from %s to %s on the Cohen's d scale.", .eq_format_bound(low_orig), .eq_format_bound(high_orig))
-    )
-  }
-  fns
+  if (!identical(boundstype, "cohensD")) return(list())
+  list(jaspNg::jasp_footnote(
+    "fn_interval",
+    sprintf("I ranges from %s to %s on the Cohen's d scale.", .eq_format_bound(low_orig), .eq_format_bound(high_orig))
+  ))
 }
 
 .eq_bayes_row_scale_footnotes <- function(boundstype, low_orig, high_orig, lo_smd, hi_smd,
@@ -84,22 +75,6 @@
   )
 }
 
-.eq_pooled_t_and_sd <- function(n1, n2, mean1, mean2, sd1, sd2) {
-  s_max <- max(abs(sd1), abs(sd2))
-  if (!is.finite(s_max) || s_max <= 0) {
-    stop("Pooled standard error is 0.", call. = FALSE)
-  }
-  u1 <- sd1 / s_max
-  u2 <- sd2 / s_max
-  sp2_u <- ((n1 - 1) * u1^2 + (n2 - 1) * u2^2) / (n1 + n2 - 2)
-  sp <- s_max * sqrt(max(sp2_u, 0.0))
-  se_diff <- sp * sqrt(1 / n1 + 1 / n2)
-  if (!is.finite(se_diff) || se_diff <= 0) {
-    stop("Pooled standard error is 0.", call. = FALSE)
-  }
-  list(t_stat = (mean1 - mean2) / se_diff, pooled_sd = sp)
-}
-
 .eq_emit_prior_posterior_plot <- function(report, plot_id, title, res, prior, sd_ref,
                                           lo_smd, hi_smd, low_orig, high_orig,
                                           boundstype, alternative, bf_type,
@@ -108,73 +83,42 @@
     report$callout(
       jaspNg::jasp_safe_slug_id("callout_pp", title),
       sprintf("%s: Prior and posterior plot is unavailable when the Bayes factor is 0 or Inf.", title),
-      level = "info",
-      title = title
+      level = "info", title = title
     )
     return(invisible(NULL))
   }
 
   curve <- .eq_bayes_curve_step(
-    t_val        = res$t_stat,
-    n1           = res$n1,
-    n2           = res$n2 %||% 0L,
-    independent  = !is.null(res$n2),
-    alternative  = alternative,
-    prior_family = prior$family,
-    prior_loc    = prior$location,
-    prior_scale  = prior$scale,
-    prior_df     = prior$df,
-    ci_level     = 0.95
+    t_val = res$t_stat, n1 = res$n1, n2 = res$n2 %||% 0L, independent = !is.null(res$n2),
+    alternative = alternative, prior_family = prior$family, prior_loc = prior$location,
+    prior_scale = prior$scale, prior_df = prior$df, ci_level = 0.95
   )
 
-  if (identical(boundstype, "raw")) {
-    x_vals <- curve$x * sd_ref
-    pr_y   <- curve$prior_density / sd_ref
-    po_y   <- curve$posterior_density / sd_ref
-    med    <- curve$median * sd_ref
-    ci_lo  <- curve$ci_lower * sd_ref
-    ci_hi  <- curve$ci_upper * sd_ref
-    lo_b   <- low_orig
-    hi_b   <- high_orig
-    p_lbl  <- "Mean Difference (Raw)"
-  } else {
-    x_vals <- curve$x
-    pr_y   <- curve$prior_density
-    po_y   <- curve$posterior_density
-    med    <- curve$median
-    ci_lo  <- curve$ci_lower
-    ci_hi  <- curve$ci_upper
-    lo_b   <- lo_smd
-    hi_b   <- hi_smd
-    p_lbl  <- "Effect size \u03b4"
-  }
-
+  is_raw <- identical(boundstype, "raw")
+  sc <- if (is_raw) sd_ref else 1.0
   pw <- max(as.integer(width), 420L)
   ph <- as.integer(height)
   spec <- .plot_equivalence_prior_posterior(
-    x                    = x_vals,
-    prior_density        = pr_y,
-    posterior_density    = po_y,
-    lower_bound          = lo_b,
-    upper_bound          = hi_b,
+    x                    = curve$x * sc,
+    prior_density        = curve$prior_density / sc,
+    posterior_density    = curve$posterior_density / sc,
+    lower_bound          = if (is_raw) low_orig else lo_smd,
+    upper_bound          = if (is_raw) high_orig else hi_smd,
     bf_in_out            = res$bf_in_out,
     log_bf_in_out        = res$log_bf_in_out,
-    median               = med,
-    ci_lower             = ci_lo,
-    ci_upper             = ci_hi,
+    median               = curve$median * sc,
+    ci_lower             = curve$ci_lower * sc,
+    ci_upper             = curve$ci_upper * sc,
     ci_level             = 0.95,
     prior_prob_in        = res$prior_prob_in,
     post_prob_in         = res$post_prob_in,
-    parameter_label      = p_lbl,
+    parameter_label      = if (is_raw) "Mean Difference (Raw)" else "Effect size \u03b4",
     bf_type              = bf_type,
     show_additional_info = isTRUE(show_additional_info),
     width                = pw,
     height               = ph
   )
-  report$plot(
-    plot_id, title, spec,
-    width = pw, height = ph + if (isTRUE(show_additional_info)) 80L else 0L
-  )
+  report$plot(plot_id, title, spec, width = pw, height = ph + if (isTRUE(show_additional_info)) 80L else 0L)
 }
 
 .eq_emit_sequential_plot <- function(report, plot_id, title, opts, alternative,
@@ -182,31 +126,17 @@
                                      independent = FALSE,
                                      y_all = NULL, g_all = NULL, lvls = NULL,
                                      diff_vec = NULL) {
-  if (identical(opts$effect_size_standardized, "informative")) {
-    report$callout(
-      jaspNg::jasp_safe_slug_id("callout_seq", title),
-      "Sequential analysis is currently not supported for informed priors.",
-      level = "info",
-      title = title
-    )
-    return(invisible(NULL))
+  unavail_msg <- if (identical(opts$effect_size_standardized, "informative")) {
+    "Sequential analysis is currently not supported for informed priors."
+  } else if (identical(opts$effect_size_standardized, "raw") || identical(opts$boundstype, "raw")) {
+    "Sequential analysis is currently not supported for raw scale priors."
+  } else if (!is.finite(res$bf_in_out) || res$bf_in_out <= 0) {
+    sprintf("%s: Sequential analysis plot is unavailable when the Bayes factor is 0 or Inf.", title)
+  } else {
+    NULL
   }
-  if (identical(opts$effect_size_standardized, "raw") || identical(opts$boundstype, "raw")) {
-    report$callout(
-      jaspNg::jasp_safe_slug_id("callout_seq", title),
-      "Sequential analysis is currently not supported for raw scale priors.",
-      level = "info",
-      title = title
-    )
-    return(invisible(NULL))
-  }
-  if (!is.finite(res$bf_in_out) || res$bf_in_out <= 0) {
-    report$callout(
-      jaspNg::jasp_safe_slug_id("callout_seq", title),
-      sprintf("%s: Sequential analysis plot is unavailable when the Bayes factor is 0 or Inf.", title),
-      level = "info",
-      title = title
-    )
+  if (!is.null(unavail_msg)) {
+    report$callout(jaspNg::jasp_safe_slug_id("callout_seq", title), unavail_msg, level = "info", title = title)
     return(invisible(NULL))
   }
 
@@ -221,34 +151,231 @@
   seq_user <- run_seq(opts$prior_width, NULL)
   if (length(seq_user$n) < 2L) return(invisible(NULL))
 
-  rob_curves <- NULL
-  if (isTRUE(opts$plot_sequential_analysis_robustness)) {
-    rob_curves <- stats::setNames(
-      list(
-        run_seq(1.0,     "wide"),
-        run_seq(sqrt(2), "ultrawide")
-      ),
+  rob_curves <- if (isTRUE(opts$plot_sequential_analysis_robustness)) {
+    stats::setNames(
+      list(run_seq(1.0, "wide"), run_seq(sqrt(2), "ultrawide")),
       c("Wide (r = 1)", "Ultrawide (r = \u221a2)")
     )
+  } else {
+    NULL
   }
 
   pw <- max(as.integer(opts$plot_width), 420L)
   ph <- as.integer(opts$plot_height)
   spec <- .plot_equivalence_sequential(
-    n                   = seq_user$n,
-    bf_in_out           = seq_user$bf10,
-    log_bf_in_out       = seq_user$log_bf10,
-    bf_type             = opts$bayes_factor_type,
-    robustness_curves   = rob_curves,
-    show_evidence_bands = TRUE,
-    show_pizza          = TRUE,
-    width               = pw,
-    height              = ph
+    n = seq_user$n, bf_in_out = seq_user$bf10, log_bf_in_out = seq_user$log_bf10,
+    bf_type = opts$bayes_factor_type, robustness_curves = rob_curves,
+    show_evidence_bands = TRUE, show_pizza = TRUE, width = pw, height = ph
   )
   report$plot(plot_id, title, spec, width = pw, height = ph + 80L)
 }
 
-# ---- 4. Equivalence Bayesian Independent Samples T-Test ---------------------
+# ---- Shared Bayesian Analysis Driver ----------------------------------------
+
+.eq_run_bayesian_tost <- function(mode = c("independent", "paired", "one_sample"), data, opts) {
+  mode <- match.arg(mode)
+  paired <- identical(mode, "paired")
+  cfg <- switch(
+    mode,
+    independent = list(
+      pfx = "equivalence_bayes_ind", main_title = "Equivalence Bayesian Independent Samples T-Test",
+      mass_title = "Prior and Posterior Mass Table", hint_title = "Waiting for variables",
+      hint_msg = "Select at least one dependent variable and a grouping variable with 2 levels to run the analysis."
+    ),
+    paired = list(
+      pfx = "equivalence_bayes_paired", main_title = "Equivalence Bayesian Paired Samples T-Test",
+      mass_title = "Equivalence Mass Table", hint_title = "Waiting for variable pairs",
+      hint_msg = "Select at least one variable pair to run the analysis."
+    ),
+    one_sample = list(
+      pfx = "equivalence_bayes_one", main_title = "Equivalence Bayesian One Sample T-Test",
+      mass_title = "Prior and Posterior Mass Table", hint_title = "Waiting for variables",
+      hint_msg = "Select at least one variable to run the analysis."
+    )
+  )
+
+  report <- jaspNg::jasp_report()
+  alt <- jaspBayesNg::jb_normalize_hypothesis(opts$alternative)
+  main_cols <- .eq_bayes_main_cols(opts$bayes_factor_type, alt, paired = paired)
+
+  items <- if (paired) .eq_valid_pairs(opts$pairs) else as.list(opts$variables)
+  missing_grp <- identical(mode, "independent") && (is.null(opts$grouping_variable) || !nzchar(opts$grouping_variable))
+  if (length(items) == 0L || missing_grp) {
+    report$table(paste0(cfg$pfx, "_main"), cfg$main_title, main_cols, rows = list())
+    report$callout("setup_hint", cfg$hint_msg, level = "info", title = cfg$hint_title)
+    return(report)
+  }
+
+  bnds <- .eq_resolve_bounds(opts, alt = alt)
+  grp_info <- if (identical(mode, "independent")) .eq_check_two_level_group(data, opts$grouping_variable) else NULL
+  all_vars <- if (paired) unique(unlist(items, use.names = FALSE)) else opts$variables
+  ctx <- .eq_prepare_context(
+    data, all_vars, opts$missing_values,
+    extra_cols = if (identical(mode, "independent")) opts$grouping_variable else NULL,
+    min_listwise_vars = if (paired) 3L else 2L
+  )
+
+  main_rows <- list()
+  main_fns  <- .eq_bayes_table_scale_footnotes(opts$boundstype, bnds$low, bnds$high)
+  desc_rows <- list(); desc_fns <- list()
+  mass_rows <- list(); mass_fns <- list()
+  computed  <- list()
+
+  append_error <- function(idx, key, label, msg, add_extra = FALSE) {
+    r_m <- length(main_rows)
+    main_rows[[r_m + 1L]] <<- c(key, list(type = NULL, statistic = NaN, bf = NULL, error = NULL))
+    main_fns[[length(main_fns) + 1L]] <<- jaspNg::jasp_footnote(
+      jaspNg::jasp_safe_slug_id("fn_err_m", label, idx = idx), msg, row = r_m, col = "statistic"
+    )
+    if (!isTRUE(add_extra)) return(invisible(NULL))
+    if (isTRUE(opts$descriptives) && !paired) {
+      r_d <- length(desc_rows)
+      de <- .eq_desc_error_entry(mode, label, msg, r_d, idx, bayesian = TRUE)
+      desc_rows[[r_d + 1L]] <<- de$row
+      desc_fns[[length(desc_fns) + 1L]] <<- de$fn
+    }
+    if (isTRUE(opts$mass_prior_posterior)) {
+      r_ma <- length(mass_rows)
+      mass_rows[[r_ma + 1L]] <<- c(key, list(section = NULL, priorMass = NaN, posteriorMass = NaN))
+      mass_fns[[length(mass_fns) + 1L]] <<- jaspNg::jasp_footnote(
+        jaspNg::jasp_safe_slug_id("fn_err_ma", label, idx = idx), msg, row = r_ma, col = "priorMass"
+      )
+    }
+  }
+
+  for (idx in seq_along(items)) {
+    ex <- .eq_extract_item(mode, data, items[[idx]], opts, ctx, grp_info)
+    label <- ex$label; key_first <- ex$key_first; key_cont <- ex$key_cont; ext <- ex$ext
+
+    if (!isTRUE(ext$ok)) {
+      append_error(idx, key_first, label, ext$error, add_extra = TRUE)
+      next
+    }
+
+    fit <- tryCatch({
+      if (identical(mode, "independent")) {
+        pt <- .eq_pooled_t_and_sd(ext$n1, ext$n2, ext$mean1, ext$mean2, ext$sd1, ext$sd2)
+        t_val <- pt$t_stat; sd_ref <- pt$pooled_sd; n1 <- ext$n1; n2 <- ext$n2; diff_vec <- NULL
+      } else if (paired) {
+        t_val <- ext$mean_d / ext$se_diff; sd_ref <- ext$sd_diff; n1 <- ext$n; n2 <- 0L; diff_vec <- ext$diff
+      } else {
+        t_val <- (ext$mean - opts$mu) / ext$se; sd_ref <- ext$sd; n1 <- ext$n; n2 <- 0L; diff_vec <- ext$x - opts$mu
+      }
+      pb <- .eq_resolve_prior_and_bounds_smd(opts, bnds$low, bnds$high, sd_ref)
+      bf <- .eq_bayes_bf_step(
+        t_val = t_val, n1 = n1, n2 = n2, independent = identical(mode, "independent"),
+        lo_smd = pb$low_smd, hi_smd = pb$high_smd, alternative = alt,
+        prior_family = pb$prior$family, prior_loc = pb$prior$location,
+        prior_scale = pb$prior$scale, prior_df = pb$prior$df
+      )
+      list(ok = TRUE, bf = bf, pb = pb, sd_ref = sd_ref, diff_vec = diff_vec)
+    }, error = function(e) list(ok = FALSE, error = conditionMessage(e)))
+
+    if (!isTRUE(fit$ok)) {
+      append_error(idx, key_first, label, fit$error, add_extra = FALSE)
+      next
+    }
+
+    row_start <- length(main_rows)
+    main_rows <- c(main_rows, .eq_bayes_main_rows(fit$bf, opts$bayes_factor_type, key_first, key_cont))
+    main_fns <- c(main_fns, .eq_bayes_row_scale_footnotes(
+      opts$boundstype, bnds$low, bnds$high, fit$pb$low_smd, fit$pb$high_smd,
+      fit$pb$prior$label, row_start, label, idx
+    ))
+
+    if (isTRUE(opts$descriptives) && !paired) {
+      make_desc <- function(x_vec, extra = list()) {
+        s <- .eq_posterior_summary_group_mean(x_vec, ci_level = 0.95)
+        c(
+          list(variable = label), extra,
+          list(
+            N = jaspNg::jasp_cell_int(s$n), mean = jaspNg::jasp_cell_num(s$mean),
+            sd = jaspNg::jasp_cell_num(s$sd), se = jaspNg::jasp_cell_num(s$se),
+            lowerCI = jaspNg::jasp_cell_num(s$ci_lo), upperCI = jaspNg::jasp_cell_num(s$ci_hi)
+          )
+        )
+      }
+      if (identical(mode, "independent")) {
+        desc_rows <- c(desc_rows, list(
+          make_desc(ext$x1, list(level = ext$level1)),
+          make_desc(ext$x2, list(level = ext$level2))
+        ))
+      } else {
+        desc_rows[[length(desc_rows) + 1L]] <- make_desc(ext$x)
+      }
+    }
+
+    if (isTRUE(opts$mass_prior_posterior)) {
+      mass_rows <- c(mass_rows, list(
+        c(key_first, list(section = "\u03b4 \u2208 I", priorMass = jaspNg::jasp_cell_num(fit$bf$prior_prob_in),  posteriorMass = jaspNg::jasp_cell_num(fit$bf$post_prob_in))),
+        c(key_cont,  list(section = "\u03b4 \u2209 I", priorMass = jaspNg::jasp_cell_num(fit$bf$prior_prob_out), posteriorMass = jaspNg::jasp_cell_num(fit$bf$post_prob_out)))
+      ))
+    }
+
+    computed[[length(computed) + 1L]] <- list(
+      idx = idx, label = label, ext = ext, bf = fit$bf, pb = fit$pb,
+      sd_ref = fit$sd_ref, diff_vec = fit$diff_vec
+    )
+  }
+
+  report$table(paste0(cfg$pfx, "_main"), cfg$main_title, main_cols, rows = main_rows, footnotes = main_fns)
+
+  if (isTRUE(opts$descriptives)) {
+    if (paired) desc_rows <- .eq_paired_descriptives_rows(data, all_vars, ctx, bayesian = TRUE)
+    report$table(
+      paste0(cfg$pfx, "_descriptives"), "Descriptives",
+      columns = .eq_descriptives_cols(mode, bayesian = TRUE),
+      rows = desc_rows,
+      footnotes = if (paired) NULL else desc_fns
+    )
+  }
+
+  if (isTRUE(opts$mass_prior_posterior)) {
+    report$table(
+      paste0(cfg$pfx, "_mass"), cfg$mass_title,
+      columns = .eq_bayes_mass_cols(paired = paired),
+      rows = mass_rows,
+      footnotes = mass_fns
+    )
+  }
+
+  if (isTRUE(opts$priorandposterior)) {
+    for (it in computed) {
+      .eq_emit_prior_posterior_plot(
+        report = report,
+        plot_id = jaspNg::jasp_safe_slug_id("plots/prior_post", it$label, idx = it$idx),
+        title = sprintf("Equivalence Prior and Posterior \u2014 %s", it$label),
+        res = it$bf, prior = it$pb$prior, sd_ref = it$sd_ref,
+        lo_smd = it$pb$low_smd, hi_smd = it$pb$high_smd,
+        low_orig = bnds$low, high_orig = bnds$high,
+        boundstype = opts$boundstype, alternative = alt, bf_type = opts$bayes_factor_type,
+        show_additional_info = opts$priorandposterior_additional_info,
+        width = opts$plot_width, height = opts$plot_height
+      )
+    }
+  }
+
+  if (isTRUE(opts$plot_sequential_analysis)) {
+    for (it in computed) {
+      .eq_emit_sequential_plot(
+        report = report,
+        plot_id = jaspNg::jasp_safe_slug_id("plots/sequential", it$label, idx = it$idx),
+        title = sprintf("Equivalence Sequential Analysis \u2014 %s", it$label),
+        opts = opts, alternative = alt, res = it$bf,
+        lo_smd = it$pb$low_smd, hi_smd = it$pb$high_smd,
+        independent = identical(mode, "independent"),
+        y_all = if (identical(mode, "independent")) it$ext$y_all else NULL,
+        g_all = if (identical(mode, "independent")) it$ext$g_all else NULL,
+        lvls  = if (identical(mode, "independent")) grp_info$levels else NULL,
+        diff_vec = it$diff_vec
+      )
+    }
+  }
+
+  report
+}
+
+# ---- Exported Bayesian Equivalence Analyses ---------------------------------
 
 #' Bayesian Equivalence Independent Samples T-Test.
 #' @export
@@ -257,216 +384,8 @@ EquivalenceBayesianIndependentSamplesTTest <- jaspNg::jasp_analysis(
   options = EquivalenceBayesianIndependentOptions,
   input_mode = "single"
 ) %jasp% function(data, opts) {
-  report <- jaspNg::jasp_report()
-  alt <- .eq_normalize_alternative(opts$alternative)
-  main_cols <- .eq_bayes_main_cols(opts$bayes_factor_type, alt, paired = FALSE)
-
-  vars <- opts$variables
-  grp  <- opts$grouping_variable
-  if (length(vars) == 0L || is.null(grp) || !nzchar(grp)) {
-    report$table("equivalence_bayes_ind_main", "Equivalence Bayesian Independent Samples T-Test", main_cols, rows = list())
-    report$callout(
-      "setup_hint",
-      "Select at least one dependent variable and a grouping variable with 2 levels to run the analysis.",
-      level = "info",
-      title = "Waiting for variables"
-    )
-    return(report)
-  }
-
-  bnds <- .eq_resolve_bayesian_bounds(opts, alt)
-  grp_info <- .eq_check_two_level_group(data, grp)
-  lvls <- grp_info$levels
-  disp_grp <- grp_info$display
-  col_display_map <- stats::setNames(
-    vapply(vars, function(v) data$display_name(v), character(1L)),
-    vars
-  )
-
-  use_listwise <- identical(opts$missing_values, "excludeListwise") && length(vars) > 1L
-  listwise_cols <- if (use_listwise) unique(vars) else NULL
-  full_df <- if (use_listwise) data$select(unique(c(vars, grp)))$to_data_frame() else NULL
-
-  main_rows <- list()
-  main_fns  <- .eq_bayes_table_scale_footnotes(opts$boundstype, bnds$low, bnds$high)
-  desc_rows <- list()
-  desc_fns  <- list()
-  mass_rows <- list()
-  mass_fns  <- list()
-  computed  <- list()
-
-  for (idx in seq_along(vars)) {
-    var <- vars[[idx]]
-    disp_var <- col_display_map[[var]]
-    v_df <- if (!is.null(full_df)) full_df else data$select(unique(c(var, grp)))$to_data_frame()
-    ext <- .eq_extract_independent(
-      v_df, var, disp_var, grp, disp_grp, lvls,
-      listwise_cols = listwise_cols, col_display_map = col_display_map
-    )
-
-    if (!isTRUE(ext$ok)) {
-      msg <- ext$error
-      r_m <- length(main_rows)
-      main_rows[[r_m + 1L]] <- list(variable = disp_var, type = NULL, statistic = NaN, bf = NA_real_, error = NA_real_)
-      main_fns[[length(main_fns) + 1L]] <- jaspNg::jasp_footnote(
-        jaspNg::jasp_safe_slug_id("fn_err_m", disp_var, idx = idx), msg, row = r_m, col = "statistic"
-      )
-      if (isTRUE(opts$descriptives)) {
-        r_d <- length(desc_rows)
-        desc_rows[[r_d + 1L]] <- list(variable = disp_var, level = NaN, N = NA_integer_, mean = NA_real_, sd = NA_real_, se = NA_real_, lowerCI = NA_real_, upperCI = NA_real_)
-        desc_fns[[length(desc_fns) + 1L]] <- jaspNg::jasp_footnote(
-          jaspNg::jasp_safe_slug_id("fn_err_d", disp_var, idx = idx), msg, row = r_d, col = "level"
-        )
-      }
-      if (isTRUE(opts$mass_prior_posterior)) {
-        r_ma <- length(mass_rows)
-        mass_rows[[r_ma + 1L]] <- list(variable = disp_var, section = NULL, priorMass = NaN, posteriorMass = NaN)
-        mass_fns[[length(mass_fns) + 1L]] <- jaspNg::jasp_footnote(
-          jaspNg::jasp_safe_slug_id("fn_err_ma", disp_var, idx = idx), msg, row = r_ma, col = "priorMass"
-        )
-      }
-      next
-    }
-
-    fit <- tryCatch({
-      pt <- .eq_pooled_t_and_sd(ext$n1, ext$n2, ext$mean1, ext$mean2, ext$sd1, ext$sd2)
-      pb <- .eq_resolve_prior_and_bounds_smd(opts, bnds$low, bnds$high, pt$pooled_sd)
-      bf <- .eq_bayes_bf_step(
-        t_val        = pt$t_stat,
-        n1           = ext$n1,
-        n2           = ext$n2,
-        independent  = TRUE,
-        lo_smd       = pb$low_smd,
-        hi_smd       = pb$high_smd,
-        alternative  = alt,
-        prior_family = pb$prior$family,
-        prior_loc    = pb$prior$location,
-        prior_scale  = pb$prior$scale,
-        prior_df     = pb$prior$df
-      )
-      list(ok = TRUE, bf = bf, pb = pb, sd_ref = pt$pooled_sd)
-    }, error = function(e) list(ok = FALSE, error = conditionMessage(e)))
-
-    if (!isTRUE(fit$ok)) {
-      msg <- fit$error
-      r_m <- length(main_rows)
-      main_rows[[r_m + 1L]] <- list(variable = disp_var, type = NULL, statistic = NaN, bf = NA_real_, error = NA_real_)
-      main_fns[[length(main_fns) + 1L]] <- jaspNg::jasp_footnote(
-        jaspNg::jasp_safe_slug_id("fn_err_m", disp_var, idx = idx), msg, row = r_m, col = "statistic"
-      )
-      next
-    }
-
-    row_start <- length(main_rows)
-    main_rows <- c(main_rows, .eq_bayes_main_rows(fit$bf, opts$bayes_factor_type, disp_var = disp_var))
-    main_fns <- c(main_fns, .eq_bayes_row_scale_footnotes(
-      opts$boundstype, bnds$low, bnds$high, fit$pb$low_smd, fit$pb$high_smd,
-      fit$pb$prior$label, row_start, disp_var, idx
-    ))
-
-    if (isTRUE(opts$descriptives)) {
-      s1 <- .eq_posterior_summary_group_mean(ext$x1, ci_level = 0.95)
-      s2 <- .eq_posterior_summary_group_mean(ext$x2, ci_level = 0.95)
-      desc_rows <- c(desc_rows, list(
-        list(variable = disp_var, level = ext$level1, N = as.integer(s1$n), mean = s1$mean, sd = s1$sd, se = s1$se, lowerCI = s1$ci_lo, upperCI = s1$ci_hi),
-        list(variable = disp_var, level = ext$level2, N = as.integer(s2$n), mean = s2$mean, sd = s2$sd, se = s2$se, lowerCI = s2$ci_lo, upperCI = s2$ci_hi)
-      ))
-    }
-
-    if (isTRUE(opts$mass_prior_posterior)) {
-      mass_rows <- c(mass_rows, list(
-        list(variable = disp_var, section = "\u03b4 \u2208 I", priorMass = fit$bf$prior_prob_in,  posteriorMass = fit$bf$post_prob_in),
-        list(variable = disp_var, section = "\u03b4 \u2209 I", priorMass = fit$bf$prior_prob_out, posteriorMass = fit$bf$post_prob_out)
-      ))
-    }
-
-    computed[[length(computed) + 1L]] <- list(
-      idx = idx, disp_var = disp_var, ext = ext, bf = fit$bf, pb = fit$pb, sd_ref = fit$sd_ref
-    )
-  }
-
-  report$table("equivalence_bayes_ind_main", "Equivalence Bayesian Independent Samples T-Test", main_cols, rows = main_rows, footnotes = main_fns)
-
-  if (isTRUE(opts$descriptives)) {
-    report$table(
-      "equivalence_bayes_ind_descriptives",
-      "Descriptives",
-      columns = list(
-        jaspNg::jasp_column("variable", " ",     type = "string", combine_above = TRUE),
-        jaspNg::jasp_column("level",    "Group", type = "string"),
-        jaspNg::jasp_column("N",        "N",     type = "int"),
-        jaspNg::jasp_column("mean",     "Mean",  type = "number"),
-        jaspNg::jasp_column("sd",       "SD",    type = "number"),
-        jaspNg::jasp_column("se",       "SE",    type = "number"),
-        jaspNg::jasp_column("lowerCI",  "Lower", type = "number", overtitle = "95% Credible Interval"),
-        jaspNg::jasp_column("upperCI",  "Upper", type = "number", overtitle = "95% Credible Interval")
-      ),
-      rows = desc_rows,
-      footnotes = desc_fns
-    )
-  }
-
-  if (isTRUE(opts$mass_prior_posterior)) {
-    report$table(
-      "equivalence_bayes_ind_mass",
-      "Prior and Posterior Mass Table",
-      columns = list(
-        jaspNg::jasp_column("variable",      " ",              type = "string", combine_above = TRUE),
-        jaspNg::jasp_column("section",       "Section",        type = "string"),
-        jaspNg::jasp_column("priorMass",     "Prior Mass",     type = "number"),
-        jaspNg::jasp_column("posteriorMass", "Posterior Mass", type = "number")
-      ),
-      rows = mass_rows,
-      footnotes = mass_fns
-    )
-  }
-
-  if (isTRUE(opts$priorandposterior)) {
-    for (it in computed) {
-      .eq_emit_prior_posterior_plot(
-        report               = report,
-        plot_id              = jaspNg::jasp_safe_slug_id("plots/prior_post", it$disp_var, idx = it$idx),
-        title                = sprintf("Equivalence Prior and Posterior \u2014 %s", it$disp_var),
-        res                  = it$bf,
-        prior                = it$pb$prior,
-        sd_ref               = it$sd_ref,
-        lo_smd               = it$pb$low_smd,
-        hi_smd               = it$pb$high_smd,
-        low_orig             = bnds$low,
-        high_orig            = bnds$high,
-        boundstype           = opts$boundstype,
-        alternative          = alt,
-        bf_type              = opts$bayes_factor_type,
-        show_additional_info = opts$priorandposterior_additional_info,
-        width                = opts$plot_width,
-        height               = opts$plot_height
-      )
-    }
-  }
-
-  if (isTRUE(opts$plot_sequential_analysis)) {
-    for (it in computed) {
-      .eq_emit_sequential_plot(
-        report      = report,
-        plot_id     = jaspNg::jasp_safe_slug_id("plots/sequential", it$disp_var, idx = it$idx),
-        title       = sprintf("Equivalence Sequential Analysis \u2014 %s", it$disp_var),
-        opts        = opts,
-        alternative = alt,
-        res         = it$bf,
-        lo_smd      = it$pb$low_smd,
-        hi_smd      = it$pb$high_smd,
-        independent = TRUE,
-        y_all       = it$ext$y_all,
-        g_all       = it$ext$g_all,
-        lvls        = lvls
-      )
-    }
-  }
-
-  report
+  .eq_run_bayesian_tost("independent", data, opts)
 }
-
-# ---- 5. Equivalence Bayesian Paired Samples T-Test --------------------------
 
 #' Bayesian Equivalence Paired Samples T-Test.
 #' @export
@@ -475,211 +394,8 @@ EquivalenceBayesianPairedSamplesTTest <- jaspNg::jasp_analysis(
   options = EquivalenceBayesianPairedOptions,
   input_mode = "single"
 ) %jasp% function(data, opts) {
-  report <- jaspNg::jasp_report()
-  alt <- .eq_normalize_alternative(opts$alternative)
-  main_cols <- .eq_bayes_main_cols(opts$bayes_factor_type, alt, paired = TRUE)
-
-  valid_pairs <- .eq_valid_pairs(opts$pairs)
-  if (length(valid_pairs) == 0L) {
-    report$table("equivalence_bayes_paired_main", "Equivalence Bayesian Paired Samples T-Test", main_cols, rows = list())
-    report$callout(
-      "setup_hint",
-      "Select at least one variable pair to run the analysis.",
-      level = "info",
-      title = "Waiting for variable pairs"
-    )
-    return(report)
-  }
-
-  bnds <- .eq_resolve_bayesian_bounds(opts, alt)
-  all_vars <- unique(unlist(valid_pairs, use.names = FALSE))
-  col_display_map <- stats::setNames(
-    vapply(all_vars, function(v) data$display_name(v), character(1L)),
-    all_vars
-  )
-  use_listwise <- identical(opts$missing_values, "excludeListwise") && length(all_vars) > 2L
-  listwise_cols <- if (use_listwise) all_vars else NULL
-  full_df <- if (use_listwise) data$select(all_vars)$to_data_frame() else NULL
-
-  main_rows <- list()
-  main_fns  <- .eq_bayes_table_scale_footnotes(opts$boundstype, bnds$low, bnds$high)
-  mass_rows <- list()
-  mass_fns  <- list()
-  computed  <- list()
-
-  for (idx in seq_along(valid_pairs)) {
-    p <- valid_pairs[[idx]]
-    v1 <- p[1L]; v2 <- p[2L]
-    d1 <- col_display_map[[v1]]; d2 <- col_display_map[[v2]]
-    pair_lbl <- sprintf("%s - %s", d1, d2)
-
-    p_df <- if (!is.null(full_df)) full_df else data$select(unique(c(v1, v2)))$to_data_frame()
-    ext <- .eq_extract_paired(
-      p_df, v1, v2, d1, d2,
-      listwise_cols = listwise_cols, col_display_map = col_display_map
-    )
-
-    if (!isTRUE(ext$ok)) {
-      msg <- ext$error
-      r_m <- length(main_rows)
-      main_rows[[r_m + 1L]] <- list(variable1 = d1, separator = "-", variable2 = d2, type = NULL, statistic = NaN, bf = NA_real_, error = NA_real_)
-      main_fns[[length(main_fns) + 1L]] <- jaspNg::jasp_footnote(
-        jaspNg::jasp_safe_slug_id("fn_err_m", pair_lbl, idx = idx), msg, row = r_m, col = "statistic"
-      )
-      if (isTRUE(opts$mass_prior_posterior)) {
-        r_ma <- length(mass_rows)
-        mass_rows[[r_ma + 1L]] <- list(variable1 = d1, separator = "-", variable2 = d2, section = NULL, priorMass = NaN, posteriorMass = NaN)
-        mass_fns[[length(mass_fns) + 1L]] <- jaspNg::jasp_footnote(
-          jaspNg::jasp_safe_slug_id("fn_err_ma", pair_lbl, idx = idx), msg, row = r_ma, col = "priorMass"
-        )
-      }
-      next
-    }
-
-    fit <- tryCatch({
-      t_val <- ext$mean_d / ext$se_diff
-      pb <- .eq_resolve_prior_and_bounds_smd(opts, bnds$low, bnds$high, ext$sd_diff)
-      bf <- .eq_bayes_bf_step(
-        t_val        = t_val,
-        n1           = ext$n,
-        n2           = 0L,
-        independent  = FALSE,
-        lo_smd       = pb$low_smd,
-        hi_smd       = pb$high_smd,
-        alternative  = alt,
-        prior_family = pb$prior$family,
-        prior_loc    = pb$prior$location,
-        prior_scale  = pb$prior$scale,
-        prior_df     = pb$prior$df
-      )
-      list(ok = TRUE, bf = bf, pb = pb, sd_ref = ext$sd_diff)
-    }, error = function(e) list(ok = FALSE, error = conditionMessage(e)))
-
-    if (!isTRUE(fit$ok)) {
-      msg <- fit$error
-      r_m <- length(main_rows)
-      main_rows[[r_m + 1L]] <- list(variable1 = d1, separator = "-", variable2 = d2, type = NULL, statistic = NaN, bf = NA_real_, error = NA_real_)
-      main_fns[[length(main_fns) + 1L]] <- jaspNg::jasp_footnote(
-        jaspNg::jasp_safe_slug_id("fn_err_m", pair_lbl, idx = idx), msg, row = r_m, col = "statistic"
-      )
-      next
-    }
-
-    row_start <- length(main_rows)
-    main_rows <- c(main_rows, .eq_bayes_main_rows(fit$bf, opts$bayes_factor_type, d1 = d1, d2 = d2))
-    main_fns <- c(main_fns, .eq_bayes_row_scale_footnotes(
-      opts$boundstype, bnds$low, bnds$high, fit$pb$low_smd, fit$pb$high_smd,
-      fit$pb$prior$label, row_start, pair_lbl, idx
-    ))
-
-    if (isTRUE(opts$mass_prior_posterior)) {
-      mass_rows <- c(mass_rows, list(
-        list(variable1 = d1, separator = "-", variable2 = d2, section = "\u03b4 \u2208 I", priorMass = fit$bf$prior_prob_in,  posteriorMass = fit$bf$post_prob_in),
-        list(variable1 = "", separator = "",  variable2 = "", section = "\u03b4 \u2209 I", priorMass = fit$bf$prior_prob_out, posteriorMass = fit$bf$post_prob_out)
-      ))
-    }
-
-    computed[[length(computed) + 1L]] <- list(
-      idx = idx, pair_lbl = pair_lbl, ext = ext, bf = fit$bf, pb = fit$pb, sd_ref = fit$sd_ref
-    )
-  }
-
-  report$table("equivalence_bayes_paired_main", "Equivalence Bayesian Paired Samples T-Test", main_cols, rows = main_rows, footnotes = main_fns)
-
-  if (isTRUE(opts$descriptives)) {
-    desc_rows <- list()
-    for (v in all_vars) {
-      v_df <- if (!is.null(full_df)) full_df else data$select(v)$to_data_frame()
-      keep <- if (!is.null(listwise_cols)) .eq_listwise_mask(v_df, listwise_cols) else !is.na(v_df[[v]])
-      vals <- jaspNg::jasp_to_numeric(v_df[[v]][keep])
-      s <- .eq_posterior_summary_group_mean(vals, ci_level = 0.95)
-      desc_rows[[length(desc_rows) + 1L]] <- list(
-        variable = col_display_map[[v]],
-        N        = as.integer(s$n),
-        mean     = s$mean,
-        sd       = s$sd,
-        se       = s$se,
-        lowerCI  = s$ci_lo,
-        upperCI  = s$ci_hi
-      )
-    }
-    report$table(
-      "equivalence_bayes_paired_descriptives",
-      "Descriptives",
-      columns = list(
-        jaspNg::jasp_column("variable", " ",     type = "string"),
-        jaspNg::jasp_column("N",        "N",     type = "int"),
-        jaspNg::jasp_column("mean",     "Mean",  type = "number"),
-        jaspNg::jasp_column("sd",       "SD",    type = "number"),
-        jaspNg::jasp_column("se",       "SE",    type = "number"),
-        jaspNg::jasp_column("lowerCI",  "Lower", type = "number", overtitle = "95% Credible Interval"),
-        jaspNg::jasp_column("upperCI",  "Upper", type = "number", overtitle = "95% Credible Interval")
-      ),
-      rows = desc_rows
-    )
-  }
-
-  if (isTRUE(opts$mass_prior_posterior)) {
-    report$table(
-      "equivalence_bayes_paired_mass",
-      "Equivalence Mass Table",
-      columns = list(
-        jaspNg::jasp_column("variable1",     " ",              type = "string"),
-        jaspNg::jasp_column("separator",     " ",              type = "string"),
-        jaspNg::jasp_column("variable2",     " ",              type = "string"),
-        jaspNg::jasp_column("section",       "Section",        type = "string"),
-        jaspNg::jasp_column("priorMass",     "Prior Mass",     type = "number"),
-        jaspNg::jasp_column("posteriorMass", "Posterior Mass", type = "number")
-      ),
-      rows = mass_rows,
-      footnotes = mass_fns
-    )
-  }
-
-  if (isTRUE(opts$priorandposterior)) {
-    for (it in computed) {
-      .eq_emit_prior_posterior_plot(
-        report               = report,
-        plot_id              = jaspNg::jasp_safe_slug_id("plots/prior_post", it$pair_lbl, idx = it$idx),
-        title                = sprintf("Equivalence Prior and Posterior \u2014 %s", it$pair_lbl),
-        res                  = it$bf,
-        prior                = it$pb$prior,
-        sd_ref               = it$sd_ref,
-        lo_smd               = it$pb$low_smd,
-        hi_smd               = it$pb$high_smd,
-        low_orig             = bnds$low,
-        high_orig            = bnds$high,
-        boundstype           = opts$boundstype,
-        alternative          = alt,
-        bf_type              = opts$bayes_factor_type,
-        show_additional_info = opts$priorandposterior_additional_info,
-        width                = opts$plot_width,
-        height               = opts$plot_height
-      )
-    }
-  }
-
-  if (isTRUE(opts$plot_sequential_analysis)) {
-    for (it in computed) {
-      .eq_emit_sequential_plot(
-        report      = report,
-        plot_id     = jaspNg::jasp_safe_slug_id("plots/sequential", it$pair_lbl, idx = it$idx),
-        title       = sprintf("Equivalence Sequential Analysis \u2014 %s", it$pair_lbl),
-        opts        = opts,
-        alternative = alt,
-        res         = it$bf,
-        lo_smd      = it$pb$low_smd,
-        hi_smd      = it$pb$high_smd,
-        independent = FALSE,
-        diff_vec    = it$ext$diff
-      )
-    }
-  }
-
-  report
+  .eq_run_bayesian_tost("paired", data, opts)
 }
-
-# ---- 6. Equivalence Bayesian One Sample T-Test ------------------------------
 
 #' Bayesian Equivalence One Sample T-Test.
 #' @export
@@ -688,208 +404,5 @@ EquivalenceBayesianOneSampleTTest <- jaspNg::jasp_analysis(
   options = EquivalenceBayesianOneSampleOptions,
   input_mode = "single"
 ) %jasp% function(data, opts) {
-  report <- jaspNg::jasp_report()
-  alt <- .eq_normalize_alternative(opts$alternative)
-  main_cols <- .eq_bayes_main_cols(opts$bayes_factor_type, alt, paired = FALSE)
-
-  vars <- opts$variables
-  if (length(vars) == 0L) {
-    report$table("equivalence_bayes_one_main", "Equivalence Bayesian One Sample T-Test", main_cols, rows = list())
-    report$callout(
-      "setup_hint",
-      "Select at least one variable to run the analysis.",
-      level = "info",
-      title = "Waiting for variables"
-    )
-    return(report)
-  }
-
-  bnds <- .eq_resolve_bayesian_bounds(opts, alt)
-  col_display_map <- stats::setNames(
-    vapply(vars, function(v) data$display_name(v), character(1L)),
-    vars
-  )
-  use_listwise <- identical(opts$missing_values, "excludeListwise") && length(vars) > 1L
-  listwise_cols <- if (use_listwise) unique(vars) else NULL
-  full_df <- if (use_listwise) data$select(unique(vars))$to_data_frame() else NULL
-
-  main_rows <- list()
-  main_fns  <- .eq_bayes_table_scale_footnotes(opts$boundstype, bnds$low, bnds$high)
-  desc_rows <- list()
-  desc_fns  <- list()
-  mass_rows <- list()
-  mass_fns  <- list()
-  computed  <- list()
-
-  for (idx in seq_along(vars)) {
-    var <- vars[[idx]]
-    disp_var <- col_display_map[[var]]
-    v_df <- if (!is.null(full_df)) full_df else data$select(var)$to_data_frame()
-    ext <- .eq_extract_one_sample(
-      v_df, var, disp_var,
-      listwise_cols = listwise_cols, col_display_map = col_display_map
-    )
-
-    if (!isTRUE(ext$ok)) {
-      msg <- ext$error
-      r_m <- length(main_rows)
-      main_rows[[r_m + 1L]] <- list(variable = disp_var, type = NULL, statistic = NaN, bf = NA_real_, error = NA_real_)
-      main_fns[[length(main_fns) + 1L]] <- jaspNg::jasp_footnote(
-        jaspNg::jasp_safe_slug_id("fn_err_m", disp_var, idx = idx), msg, row = r_m, col = "statistic"
-      )
-      if (isTRUE(opts$descriptives)) {
-        r_d <- length(desc_rows)
-        desc_rows[[r_d + 1L]] <- list(variable = disp_var, N = NaN, mean = NA_real_, sd = NA_real_, se = NA_real_, lowerCI = NA_real_, upperCI = NA_real_)
-        desc_fns[[length(desc_fns) + 1L]] <- jaspNg::jasp_footnote(
-          jaspNg::jasp_safe_slug_id("fn_err_d", disp_var, idx = idx), msg, row = r_d, col = "N"
-        )
-      }
-      if (isTRUE(opts$mass_prior_posterior)) {
-        r_ma <- length(mass_rows)
-        mass_rows[[r_ma + 1L]] <- list(variable = disp_var, section = NULL, priorMass = NaN, posteriorMass = NaN)
-        mass_fns[[length(mass_fns) + 1L]] <- jaspNg::jasp_footnote(
-          jaspNg::jasp_safe_slug_id("fn_err_ma", disp_var, idx = idx), msg, row = r_ma, col = "priorMass"
-        )
-      }
-      next
-    }
-
-    fit <- tryCatch({
-      x_centered <- ext$x - opts$mu
-      t_val <- (ext$mean - opts$mu) / ext$se
-      pb <- .eq_resolve_prior_and_bounds_smd(opts, bnds$low, bnds$high, ext$sd)
-      bf <- .eq_bayes_bf_step(
-        t_val        = t_val,
-        n1           = ext$n,
-        n2           = 0L,
-        independent  = FALSE,
-        lo_smd       = pb$low_smd,
-        hi_smd       = pb$high_smd,
-        alternative  = alt,
-        prior_family = pb$prior$family,
-        prior_loc    = pb$prior$location,
-        prior_scale  = pb$prior$scale,
-        prior_df     = pb$prior$df
-      )
-      list(ok = TRUE, bf = bf, pb = pb, sd_ref = ext$sd, x_centered = x_centered)
-    }, error = function(e) list(ok = FALSE, error = conditionMessage(e)))
-
-    if (!isTRUE(fit$ok)) {
-      msg <- fit$error
-      r_m <- length(main_rows)
-      main_rows[[r_m + 1L]] <- list(variable = disp_var, type = NULL, statistic = NaN, bf = NA_real_, error = NA_real_)
-      main_fns[[length(main_fns) + 1L]] <- jaspNg::jasp_footnote(
-        jaspNg::jasp_safe_slug_id("fn_err_m", disp_var, idx = idx), msg, row = r_m, col = "statistic"
-      )
-      next
-    }
-
-    row_start <- length(main_rows)
-    main_rows <- c(main_rows, .eq_bayes_main_rows(fit$bf, opts$bayes_factor_type, disp_var = disp_var))
-    main_fns <- c(main_fns, .eq_bayes_row_scale_footnotes(
-      opts$boundstype, bnds$low, bnds$high, fit$pb$low_smd, fit$pb$high_smd,
-      fit$pb$prior$label, row_start, disp_var, idx
-    ))
-
-    if (isTRUE(opts$descriptives)) {
-      s <- .eq_posterior_summary_group_mean(ext$x, ci_level = 0.95)
-      desc_rows[[length(desc_rows) + 1L]] <- list(
-        variable = disp_var,
-        N        = as.integer(s$n),
-        mean     = s$mean,
-        sd       = s$sd,
-        se       = s$se,
-        lowerCI  = s$ci_lo,
-        upperCI  = s$ci_hi
-      )
-    }
-
-    if (isTRUE(opts$mass_prior_posterior)) {
-      mass_rows <- c(mass_rows, list(
-        list(variable = disp_var, section = "\u03b4 \u2208 I", priorMass = fit$bf$prior_prob_in,  posteriorMass = fit$bf$post_prob_in),
-        list(variable = disp_var, section = "\u03b4 \u2209 I", priorMass = fit$bf$prior_prob_out, posteriorMass = fit$bf$post_prob_out)
-      ))
-    }
-
-    computed[[length(computed) + 1L]] <- list(
-      idx = idx, disp_var = disp_var, x_centered = fit$x_centered, bf = fit$bf, pb = fit$pb, sd_ref = fit$sd_ref
-    )
-  }
-
-  report$table("equivalence_bayes_one_main", "Equivalence Bayesian One Sample T-Test", main_cols, rows = main_rows, footnotes = main_fns)
-
-  if (isTRUE(opts$descriptives)) {
-    report$table(
-      "equivalence_bayes_one_descriptives",
-      "Descriptives",
-      columns = list(
-        jaspNg::jasp_column("variable", " ",     type = "string", combine_above = TRUE),
-        jaspNg::jasp_column("N",        "N",     type = "int"),
-        jaspNg::jasp_column("mean",     "Mean",  type = "number"),
-        jaspNg::jasp_column("sd",       "SD",    type = "number"),
-        jaspNg::jasp_column("se",       "SE",    type = "number"),
-        jaspNg::jasp_column("lowerCI",  "Lower", type = "number", overtitle = "95% Credible Interval"),
-        jaspNg::jasp_column("upperCI",  "Upper", type = "number", overtitle = "95% Credible Interval")
-      ),
-      rows = desc_rows,
-      footnotes = desc_fns
-    )
-  }
-
-  if (isTRUE(opts$mass_prior_posterior)) {
-    report$table(
-      "equivalence_bayes_one_mass",
-      "Prior and Posterior Mass Table",
-      columns = list(
-        jaspNg::jasp_column("variable",      " ",              type = "string", combine_above = TRUE),
-        jaspNg::jasp_column("section",       "Section",        type = "string"),
-        jaspNg::jasp_column("priorMass",     "Prior Mass",     type = "number"),
-        jaspNg::jasp_column("posteriorMass", "Posterior Mass", type = "number")
-      ),
-      rows = mass_rows,
-      footnotes = mass_fns
-    )
-  }
-
-  if (isTRUE(opts$priorandposterior)) {
-    for (it in computed) {
-      .eq_emit_prior_posterior_plot(
-        report               = report,
-        plot_id              = jaspNg::jasp_safe_slug_id("plots/prior_post", it$disp_var, idx = it$idx),
-        title                = sprintf("Equivalence Prior and Posterior \u2014 %s", it$disp_var),
-        res                  = it$bf,
-        prior                = it$pb$prior,
-        sd_ref               = it$sd_ref,
-        lo_smd               = it$pb$low_smd,
-        hi_smd               = it$pb$high_smd,
-        low_orig             = bnds$low,
-        high_orig            = bnds$high,
-        boundstype           = opts$boundstype,
-        alternative          = alt,
-        bf_type              = opts$bayes_factor_type,
-        show_additional_info = opts$priorandposterior_additional_info,
-        width                = opts$plot_width,
-        height               = opts$plot_height
-      )
-    }
-  }
-
-  if (isTRUE(opts$plot_sequential_analysis)) {
-    for (it in computed) {
-      .eq_emit_sequential_plot(
-        report      = report,
-        plot_id     = jaspNg::jasp_safe_slug_id("plots/sequential", it$disp_var, idx = it$idx),
-        title       = sprintf("Equivalence Sequential Analysis \u2014 %s", it$disp_var),
-        opts        = opts,
-        alternative = alt,
-        res         = it$bf,
-        lo_smd      = it$pb$low_smd,
-        hi_smd      = it$pb$high_smd,
-        independent = FALSE,
-        diff_vec    = it$x_centered
-      )
-    }
-  }
-
-  report
+  .eq_run_bayesian_tost("one_sample", data, opts)
 }

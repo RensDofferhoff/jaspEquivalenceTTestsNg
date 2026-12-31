@@ -12,7 +12,6 @@ License: GPL (>= 2)
 Encoding: UTF-8
 Imports:
     BayesFactor,
-    grDevices,
     jaspBayesNg,
     jaspGraphsNg,
     jaspNg,

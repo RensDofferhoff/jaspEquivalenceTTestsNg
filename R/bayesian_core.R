@@ -7,17 +7,15 @@
 # ---- Prior Mass & Log-Density -----------------------------------------------
 
 .eq_support_bounds <- function(alternative) {
-  sup_lo <- if (identical(alternative, "greater")) 0.0 else -Inf
-  sup_hi <- if (identical(alternative, "less")) 0.0 else Inf
-  list(lo = sup_lo, hi = sup_hi)
+  alt <- jaspBayesNg::jb_normalize_hypothesis(alternative)
+  list(
+    lo = if (identical(alt, "greater")) 0.0 else -Inf,
+    hi = if (identical(alt, "less"))    0.0 else Inf
+  )
 }
 
 .eq_untrunc_cdf <- function(x, family, loc, scale, df) {
-  if (identical(family, "norm")) {
-    stats::pnorm(x, mean = loc, sd = scale)
-  } else {
-    stats::pt((x - loc) / scale, df = df)
-  }
+  if (identical(family, "norm")) stats::pnorm(x, mean = loc, sd = scale) else stats::pt((x - loc) / scale, df = df)
 }
 
 .eq_untrunc_logpdf <- function(x, family, loc, scale, df) {
@@ -80,10 +78,8 @@
   f_sup_hi <- if (is.infinite(sup$hi)) 1.0 else .eq_untrunc_cdf(sup$hi, family, loc, scale, df)
   norm_c <- max(f_sup_hi - f_sup_lo, 1e-300)
 
-  lp <- .eq_untrunc_logpdf(delta, family, loc, scale, df)
-  d <- exp(lp) / norm_c
-  d[delta < sup$lo | delta > sup$hi] <- 0.0
-  d[!is.finite(d) | d < 0] <- 0.0
+  d <- exp(.eq_untrunc_logpdf(delta, family, loc, scale, df)) / norm_c
+  d[delta < sup$lo | delta > sup$hi | !is.finite(d) | d < 0] <- 0.0
   d
 }
 
@@ -123,16 +119,12 @@
       rel_tol <- max(rel_tol * 1e-2, 1e-12)
     }
   }
-  if (is.null(last_res)) {
-    return(list(value = NA_real_, abs.error = NA_real_))
-  }
-  last_res
+  last_res %||% list(value = NA_real_, abs.error = NA_real_)
 }
 
 .eq_integrate_piecewise <- function(f, a, b, anchors = numeric(0)) {
   if (a >= b) return(list(value = 0.0, abs.error = 0.0))
-  pts <- anchors[is.finite(anchors) & anchors > a & anchors < b]
-  pts <- sort(unique(pts))
+  pts <- sort(unique(anchors[is.finite(anchors) & anchors > a & anchors < b]))
   edges <- c(a, pts, b)
   tot_val <- 0.0
   tot_err <- 0.0
@@ -148,7 +140,7 @@
 # ---- Core Bayesian Equivalence BF Computation -------------------------------
 
 .eq_compute_bf <- function(t_val, n1, n2 = 0, independent = FALSE,
-                           lo_smd, hi_smd, alternative = "twoSided",
+                           lo_smd, hi_smd, alternative = "two-sided",
                            prior_family = "t", prior_loc = 0.0,
                            prior_scale = 0.707, prior_df = 1.0,
                            prior_mass = NULL) {
@@ -169,20 +161,18 @@
   }
 
   # Step 1: Prior probability inside / outside equivalence interval
-  pr <- if (!is.null(prior_mass)) prior_mass else .eq_prior_mass(lo_smd, hi_smd, prior_family, prior_loc, prior_scale, prior_df, alternative)
+  pr <- prior_mass %||% .eq_prior_mass(lo_smd, hi_smd, prior_family, prior_loc, prior_scale, prior_df, alternative)
   pr_in  <- pr$pr_in
   pr_out <- pr$pr_out
   err_pr <- pr$abs_error
 
   # Step 2: Unnormalized log-posterior integrand shifted by approximate peak for stability
-  d_hat  <- t_val / sqrt(neff)
-  se_hat <- max(0.2, (1 / sqrt(neff)) * sqrt(1 + 0.5 * d_hat^2))
   sqrt_n <- sqrt(neff)
+  d_hat  <- t_val / sqrt_n
 
   log_g <- function(delta) {
     out <- rep(-Inf, length(delta))
     ncp <- sqrt_n * delta
-    # Guard extreme |ncp| where dt() underflows to 0
     ok <- is.finite(delta) & abs(ncp - t_val) < 120 + 20 * abs(t_val)
     if (any(ok)) {
       ll <- suppressWarnings(stats::dt(x = t_val, df = nu, ncp = ncp[ok], log = TRUE))
@@ -198,8 +188,8 @@
   if (is.finite(eff_lo)) cand <- c(cand, eff_lo)
   if (is.finite(eff_hi)) cand <- c(cand, eff_hi)
   if (is.finite(eff_lo) && is.finite(eff_hi)) cand <- c(cand, 0.5 * (eff_lo + eff_hi))
-  cand <- pmax(sup$lo, pmin(sup$hi, cand))
-  cand <- unique(cand[is.finite(cand)])
+  cand <- unique(pmax(sup$lo, pmin(sup$hi, cand)))
+  cand <- cand[is.finite(cand)]
   m_log <- max(log_g(cand))
   if (!is.finite(m_log)) {
     stop("Posterior integration failed because log-integrand is non-finite.", call. = FALSE)
@@ -211,9 +201,7 @@
     v
   }
 
-  # Split only at the posterior mode & prior mode so adaptive quadrature never misses narrow peaks
-  anchors <- unique(c(d_hat, prior_loc))
-
+  anchors   <- unique(c(d_hat, prior_loc))
   int_in    <- .eq_integrate_piecewise(g_shifted, eff_lo, eff_hi, anchors = anchors)
   int_left  <- if (eff_lo > sup$lo) .eq_integrate_piecewise(g_shifted, sup$lo, eff_lo, anchors = anchors) else list(value = 0.0, abs.error = 0.0)
   int_right <- if (eff_hi < sup$hi) .eq_integrate_piecewise(g_shifted, eff_hi, sup$hi, anchors = anchors) else list(value = 0.0, abs.error = 0.0)
@@ -277,20 +265,19 @@
 # ---- Prior & Posterior Curve + Median & 95% CrI -----------------------------
 
 .eq_compute_posterior_curve <- function(t_val, n1, n2 = 0, independent = FALSE,
-                                        alternative = "twoSided",
+                                        alternative = "two-sided",
                                         prior_family = "t", prior_loc = 0.0,
                                         prior_scale = 0.707, prior_df = 1.0,
                                         ci_level = 0.95) {
+  alt  <- jaspBayesNg::jb_normalize_hypothesis(alternative)
   neff <- if (isTRUE(independent)) (as.numeric(n1) * as.numeric(n2)) / (as.numeric(n1) + as.numeric(n2)) else as.numeric(n1)
   nu   <- if (isTRUE(independent)) as.numeric(n1) + as.numeric(n2) - 2 else as.numeric(n1) - 1
   d_hat  <- t_val / sqrt(neff)
   se_hat <- max(0.35, (1 / sqrt(neff)) * sqrt(1 + 0.5 * d_hat^2))
-  sup <- .eq_support_bounds(alternative)
+  sup <- .eq_support_bounds(alt)
 
-  int_lo <- min(-6.0, d_hat - 8 * se_hat, prior_loc - 5 * prior_scale)
-  int_hi <- max( 6.0, d_hat + 8 * se_hat, prior_loc + 5 * prior_scale)
-  if (is.finite(sup$lo)) int_lo <- sup$lo
-  if (is.finite(sup$hi)) int_hi <- sup$hi
+  int_lo <- if (is.finite(sup$lo)) sup$lo else min(-6.0, d_hat - 8 * se_hat, prior_loc - 5 * prior_scale)
+  int_hi <- if (is.finite(sup$hi)) sup$hi else max( 6.0, d_hat + 8 * se_hat, prior_loc + 5 * prior_scale)
 
   near_lo <- max(int_lo, d_hat - 3 * se_hat)
   near_hi <- min(int_hi, d_hat + 3 * se_hat)
@@ -298,21 +285,20 @@
     if (int_lo <= 0 && int_hi >= 0) 0.0 else numeric(0),
     seq(int_lo, int_hi, length.out = 500L),
     if (near_hi > near_lo) seq(near_lo, near_hi, length.out = 200L) else numeric(0),
-    if (identical(alternative, "greater")) seq(0.0, min(int_hi, 0.5), length.out = 60L) else numeric(0),
-    if (identical(alternative, "less"))    seq(max(int_lo, -0.5), 0.0, length.out = 60L) else numeric(0)
+    if (identical(alt, "greater")) seq(0.0, min(int_hi, 0.5), length.out = 60L) else numeric(0),
+    if (identical(alt, "less"))    seq(max(int_lo, -0.5), 0.0, length.out = 60L) else numeric(0)
   )))
   int_grid <- int_grid[int_grid >= int_lo & int_grid <= int_hi]
 
-  prior_int <- .eq_prior_density_vec(int_grid, prior_family, prior_loc, prior_scale, prior_df, alternative)
+  prior_int <- .eq_prior_density_vec(int_grid, prior_family, prior_loc, prior_scale, prior_df, alt)
   log_lik_int <- suppressWarnings(stats::dt(x = t_val, df = nu, ncp = sqrt(neff) * int_grid, log = TRUE))
   log_unnorm_int <- ifelse(prior_int > 0 & is.finite(log_lik_int), log_lik_int + log(prior_int), -Inf)
   m_log <- max(log_unnorm_int)
   unnorm_int <- if (is.finite(m_log)) exp(log_unnorm_int - m_log) else rep(0.0, length(int_grid))
 
-  dx <- diff(int_grid)
-  trap <- 0.5 * (unnorm_int[-length(unnorm_int)] + unnorm_int[-1L]) * dx
+  trap <- 0.5 * (unnorm_int[-length(unnorm_int)] + unnorm_int[-1L]) * diff(int_grid)
   area <- sum(trap)
-  cdf <- c(0.0, cumsum(trap) / max(area, 1e-300))
+  cdf  <- c(0.0, cumsum(trap) / max(area, 1e-300))
 
   q_fn <- function(p) {
     idx <- which(cdf >= p)[1L]
@@ -331,10 +317,8 @@
   ci_span <- if (is.finite(ci_lo) && is.finite(ci_hi)) max(ci_hi - ci_lo, 0.1) else 0.5
   pr_lo <- min(-2.0, prior_loc - 2.0 * prior_scale)
   pr_hi <- max( 2.0, prior_loc + 2.0 * prior_scale)
-  lo_x <- if (is.finite(ci_lo)) min(pr_lo, ci_lo - 1.2 * ci_span) else pr_lo
-  hi_x <- if (is.finite(ci_hi)) max(pr_hi, ci_hi + 1.2 * ci_span) else pr_hi
-  if (identical(alternative, "greater")) lo_x <- 0.0
-  if (identical(alternative, "less"))    hi_x <- 0.0
+  lo_x <- if (identical(alt, "greater")) 0.0 else if (is.finite(ci_lo)) min(pr_lo, ci_lo - 1.2 * ci_span) else pr_lo
+  hi_x <- if (identical(alt, "less"))    0.0 else if (is.finite(ci_hi)) max(pr_hi, ci_hi + 1.2 * ci_span) else pr_hi
 
   ci_seg <- if (is.finite(ci_lo) && is.finite(ci_hi) && min(hi_x, ci_hi) > max(lo_x, ci_lo)) {
     seq(max(lo_x, ci_lo), min(hi_x, ci_hi), length.out = 60L)
@@ -347,7 +331,7 @@
     ci_seg
   )))
 
-  prior_y <- .eq_prior_density_vec(x_grid, prior_family, prior_loc, prior_scale, prior_df, alternative)
+  prior_y <- .eq_prior_density_vec(x_grid, prior_family, prior_loc, prior_scale, prior_df, alt)
   log_lik <- suppressWarnings(stats::dt(x = t_val, df = nu, ncp = sqrt(neff) * x_grid, log = TRUE))
   log_unnorm <- ifelse(prior_y > 0 & is.finite(log_lik), log_lik + log(prior_y), -Inf)
   unnorm <- if (is.finite(m_log)) exp(log_unnorm - m_log) else rep(0.0, length(x_grid))
@@ -368,19 +352,12 @@
 .eq_bayes_bf_step <- jaspNg::jasp_step(cache = "auto") %jasp%
   function(t_val, n1, n2, independent, lo_smd, hi_smd, alternative,
            prior_family, prior_loc, prior_scale, prior_df) {
-    .with_null_device(
+    jaspNg::jasp_with_sandbox_guards(
       .eq_compute_bf(
-        t_val        = t_val,
-        n1           = n1,
-        n2           = n2,
-        independent  = independent,
-        lo_smd       = lo_smd,
-        hi_smd       = hi_smd,
-        alternative  = alternative,
-        prior_family = prior_family,
-        prior_loc    = prior_loc,
-        prior_scale  = prior_scale,
-        prior_df     = prior_df
+        t_val = t_val, n1 = n1, n2 = n2, independent = independent,
+        lo_smd = lo_smd, hi_smd = hi_smd, alternative = alternative,
+        prior_family = prior_family, prior_loc = prior_loc,
+        prior_scale = prior_scale, prior_df = prior_df
       )
     )
   }
@@ -389,31 +366,26 @@
   function(t_val, n1, n2, independent, alternative,
            prior_family, prior_loc, prior_scale, prior_df, ci_level = 0.95) {
     .eq_compute_posterior_curve(
-      t_val        = t_val,
-      n1           = n1,
-      n2           = n2,
-      independent  = independent,
-      alternative  = alternative,
-      prior_family = prior_family,
-      prior_loc    = prior_loc,
-      prior_scale  = prior_scale,
-      prior_df     = prior_df,
-      ci_level     = ci_level
+      t_val = t_val, n1 = n1, n2 = n2, independent = independent,
+      alternative = alternative, prior_family = prior_family,
+      prior_loc = prior_loc, prior_scale = prior_scale, prior_df = prior_df,
+      ci_level = ci_level
     )
   }
 
 # Helper for sequential BF evaluation at a single prefix (uses `BayesFactor::ttestBF` for two-sided robustness)
 .eq_seq_eval_single <- function(x, y, independent, lo_smd, hi_smd, alternative, rscale,
                                 rscale_label = NULL, prior_mass = NULL) {
+  alt <- jaspBayesNg::jb_normalize_hypothesis(alternative)
   if (isTRUE(independent)) {
     n1 <- length(x); n2 <- length(y)
     if (n1 < 2L || n2 < 2L) return(c(1.0, 0.0))
     ms1 <- jaspStatsNg::js_safe_mean_and_std(x)
     ms2 <- jaspStatsNg::js_safe_mean_and_std(y)
     if (!is.finite(ms1$sd) || !is.finite(ms2$sd) || (ms1$sd == 0 && ms2$sd == 0)) return(c(1.0, 0.0))
-    sp <- sqrt(((n1 - 1) * ms1$sd^2 + (n2 - 1) * ms2$sd^2) / (n1 + n2 - 2))
-    if (!is.finite(sp) || sp <= 0) return(c(1.0, 0.0))
-    t_val <- (ms1$mean - ms2$mean) / (sp * sqrt(1 / n1 + 1 / n2))
+    pt <- tryCatch(.eq_pooled_t_and_sd(n1, n2, ms1$mean, ms2$mean, ms1$sd, ms2$sd), error = function(e) NULL)
+    if (is.null(pt)) return(c(1.0, 0.0))
+    t_val <- pt$t_stat
   } else {
     n1 <- length(x); n2 <- 0L
     if (n1 < 2L) return(c(1.0, 0.0))
@@ -424,7 +396,7 @@
   if (!is.finite(t_val)) return(c(1.0, 0.0))
 
   # Match Classic: use `BayesFactor::ttestBF` for wide/ultrawide two-sided robustness curves
-  if (!is.null(rscale_label) && identical(alternative, "twoSided")) {
+  if (!is.null(rscale_label) && identical(alt, "two-sided")) {
     bf_res <- tryCatch({
       bf_obj <- if (isTRUE(independent)) {
         BayesFactor::ttestBF(x = x, y = y, paired = FALSE, rscale = rscale_label, nullInterval = c(lo_smd, hi_smd))
@@ -441,7 +413,7 @@
   res <- tryCatch(
     .eq_compute_bf(
       t_val = t_val, n1 = n1, n2 = n2, independent = independent,
-      lo_smd = lo_smd, hi_smd = hi_smd, alternative = alternative,
+      lo_smd = lo_smd, hi_smd = hi_smd, alternative = alt,
       prior_family = "t", prior_loc = 0.0, prior_scale = rscale, prior_df = 1.0,
       prior_mass = prior_mass
     ),
@@ -451,55 +423,48 @@
   c(res$bf_in_out, res$log_bf_in_out)
 }
 
+.eq_run_sequential_loop <- function(n_tot, lo_smd, hi_smd, alternative, rscale, eval_at_k) {
+  if (n_tot < 2L) return(list(n = integer(0), bf10 = numeric(0), log_bf10 = numeric(0)))
+  pts <- jaspBayesNg::jb_sequential_checkpoints(n_tot, min_n = 1L, max_points = 150L, dense_prefix = 100L)
+  pm <- .eq_prior_mass(lo_smd, hi_smd, "t", 0.0, rscale, 1.0, alternative)
+  out_bf  <- numeric(length(pts))
+  out_lbf <- numeric(length(pts))
+  for (i in seq_along(pts)) {
+    if ((i %% 20L) == 0L) jaspNg::jasp_check_cancelled()
+    val <- eval_at_k(pts[i], pm)
+    out_bf[i]  <- val[1L]
+    out_lbf[i] <- val[2L]
+  }
+  list(n = as.integer(pts), bf10 = out_bf, log_bf10 = out_lbf)
+}
+
 .eq_bayes_seq_ind_step <- jaspNg::jasp_step(cache = "auto") %jasp%
   function(y_all, g_all, lvls, lo_smd, hi_smd, alternative, rscale, rscale_label = NULL) {
-    .with_null_device({
-      n_tot <- length(y_all)
-      if (n_tot < 2L) return(list(n = integer(0), bf10 = numeric(0), log_bf10 = numeric(0)))
-      pts <- jaspBayesNg::jb_sequential_checkpoints(n_tot, min_n = 1L, max_points = 150L, dense_prefix = 100L)
-      pm <- .eq_prior_mass(lo_smd, hi_smd, "t", 0.0, rscale, 1.0, alternative)
-      out_bf  <- numeric(length(pts))
-      out_lbf <- numeric(length(pts))
+    jaspNg::jasp_with_sandbox_guards({
       is_g1 <- g_all == lvls[1L]
       is_g2 <- g_all == lvls[2L]
-      for (i in seq_along(pts)) {
-        if ((i %% 20L) == 0L) jaspNg::jasp_check_cancelled()
-        k <- pts[i]
+      .eq_run_sequential_loop(length(y_all), lo_smd, hi_smd, alternative, rscale, function(k, pm) {
         idx <- seq_len(k)
-        val <- .eq_seq_eval_single(
+        .eq_seq_eval_single(
           y_all[idx][is_g1[idx]], y_all[idx][is_g2[idx]],
           independent = TRUE, lo_smd = lo_smd, hi_smd = hi_smd,
           alternative = alternative, rscale = rscale, rscale_label = rscale_label,
           prior_mass = pm
         )
-        out_bf[i]  <- val[1L]
-        out_lbf[i] <- val[2L]
-      }
-      list(n = as.integer(pts), bf10 = out_bf, log_bf10 = out_lbf)
+      })
     })
   }
 
 .eq_bayes_seq_one_step <- jaspNg::jasp_step(cache = "auto") %jasp%
   function(diff_vec, lo_smd, hi_smd, alternative, rscale, rscale_label = NULL) {
-    .with_null_device({
-      n_tot <- length(diff_vec)
-      if (n_tot < 2L) return(list(n = integer(0), bf10 = numeric(0), log_bf10 = numeric(0)))
-      pts <- jaspBayesNg::jb_sequential_checkpoints(n_tot, min_n = 1L, max_points = 150L, dense_prefix = 100L)
-      pm <- .eq_prior_mass(lo_smd, hi_smd, "t", 0.0, rscale, 1.0, alternative)
-      out_bf  <- numeric(length(pts))
-      out_lbf <- numeric(length(pts))
-      for (i in seq_along(pts)) {
-        if ((i %% 20L) == 0L) jaspNg::jasp_check_cancelled()
-        k <- pts[i]
-        val <- .eq_seq_eval_single(
+    jaspNg::jasp_with_sandbox_guards(
+      .eq_run_sequential_loop(length(diff_vec), lo_smd, hi_smd, alternative, rscale, function(k, pm) {
+        .eq_seq_eval_single(
           diff_vec[seq_len(k)], NULL,
           independent = FALSE, lo_smd = lo_smd, hi_smd = hi_smd,
           alternative = alternative, rscale = rscale, rscale_label = rscale_label,
           prior_mass = pm
         )
-        out_bf[i]  <- val[1L]
-        out_lbf[i] <- val[2L]
-      }
-      list(n = as.integer(pts), bf10 = out_bf, log_bf10 = out_lbf)
-    })
+      })
+    )
   }
