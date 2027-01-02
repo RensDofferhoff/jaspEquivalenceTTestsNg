@@ -1076,3 +1076,83 @@ testthat::test_that("Edge cases: empty states, validation errors, zero variance,
   jaspNg::expect_valid_document(r_micro$document)
   testthat::expect_true(is.finite(r_micro$table("equivalence_bayes_one_main")$rows[[3L]]$bf))
 })
+
+testthat::test_that("Regression: Paired sequential plot matches BayesFactor::ttestBF(paired=TRUE) with non-colliding right-margin labels", {
+  set.seed(42)
+  base <- stats::rnorm(48, mean = 50, sd = 9)
+  post <- base + stats::rnorm(48, mean = 1.0, sd = 3.0)
+  df_corr <- data.frame(pre = base, post = post)
+
+  bf_ref_int <- BayesFactor::ttestBF(x = base, y = post, paired = TRUE, rscale = 0.707, nullInterval = c(-0.4, 0.4))
+  ex_ref <- BayesFactor::extractBF(bf_ref_int, logbf = FALSE, onlybf = FALSE)
+  exp_in_out <- ex_ref[1L, "bf"] / ex_ref[2L, "bf"]
+
+  emitted <- list()
+  for (bf_type in c("BF10", "BF01", "LogBF10")) {
+    r <- jaspNg::jasp_test_run(
+      EquivalenceBayesianPairedSamplesTTest,
+      df_corr,
+      options = list(
+        pairs = list(c("pre", "post")),
+        alternative = "twoSided",
+        equivalenceRegion = "region",
+        boundstype = "cohensD",
+        lowerbound = -0.4,
+        upperbound = 0.4,
+        effectSizeStandardized = "default",
+        priorWidth = 0.707,
+        bayesFactorType = bf_type,
+        plotSequentialAnalysis = TRUE,
+        plotSequentialAnalysisRobustness = FALSE
+      )
+    )
+    jaspNg::expect_valid_document(r$document)
+    mtbl <- r$table("equivalence_bayes_paired_main")
+    got_bf <- mtbl$rows[[3L]]$bf
+    exp_bf <- if (identical(bf_type, "BF10")) exp_in_out else if (identical(bf_type, "BF01")) 1 / exp_in_out else log(exp_in_out)
+    testthat::expect_equal(got_bf, exp_bf, tolerance = 1e-4)
+
+    plots <- .collect_doc_plots(r$document, paste0("paired_seq_", bf_type), expect_legend = TRUE)
+    testthat::expect_length(plots, 1L)
+    emitted <- c(emitted, plots)
+
+    spec <- plots[[1L]]$spec
+    layers <- spec$vconcat[[2L]]$layer
+    text_layers <- Filter(function(ly) identical(ly$mark$type, "text"), layers)
+    testthat::expect_length(text_layers, 1L)
+    tl <- text_layers[[1L]]
+    testthat::expect_identical(tl$encoding$x$value, "width")
+    testthat::expect_identical(tl$mark$align, "left")
+    testthat::expect_gt(tl$mark$dx, 0)
+    testthat::expect_null(tl$mark$clip)
+
+    lbl_df <- tl$data$values
+    null_y <- if (identical(bf_type, "LogBF10")) 0.0 else 1.0
+    above_lbls <- lbl_df$evidence[lbl_df$y > null_y]
+    below_lbls <- lbl_df$evidence[lbl_df$y < null_y]
+    if (identical(bf_type, "BF01")) {
+      testthat::expect_true(all(grepl("H\u2209", above_lbls, fixed = TRUE)))
+      testthat::expect_true(all(grepl("H\u2208", below_lbls, fixed = TRUE)))
+    } else {
+      testthat::expect_true(all(grepl("H\u2208", above_lbls, fixed = TRUE)))
+      testthat::expect_true(all(grepl("H\u2209", below_lbls, fixed = TRUE)))
+    }
+
+    line_layers <- Filter(function(ly) identical(ly$mark$type, "line"), layers)
+    testthat::expect_length(line_layers, 1L)
+    line_df <- line_layers[[1L]]$data$values
+    testthat::expect_equal(line_df$n[nrow(line_df)], 48L)
+    testthat::expect_equal(line_df$y[nrow(line_df)], got_bf, tolerance = 1e-4)
+    y_ticks <- as.numeric(line_layers[[1L]]$encoding$y$axis$values)
+    if (identical(bf_type, "LogBF10")) {
+      testthat::expect_true(all(abs(y_ticks - round(y_ticks)) < 1e-9))
+      testthat::expect_true(any(abs(y_ticks) < 1e-9))
+    } else {
+      testthat::expect_true(any(abs(y_ticks - 1.0) < 1e-9))
+    }
+  }
+
+  vl_res <- .compile_vl6_specs(emitted)
+  testthat::expect_identical(as.integer(vl_res$errs), 0L, info = paste(vl_res$messages, collapse = "\n"))
+  testthat::expect_identical(as.integer(vl_res$warns), 0L, info = paste(vl_res$messages, collapse = "\n"))
+})
